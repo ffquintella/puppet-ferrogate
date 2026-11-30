@@ -4,6 +4,16 @@ All notable changes to this module are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Linux:** the allowlist/state directory (`/var/lib/ferrogate`) is now owned by
+  the daemon's identity (`user_name`, or `run_as_uid`) instead of `root`, keeping
+  group `toml_group` and `2775`. The daemon drops to `_ferrogate` with
+  supplementary groups cleared, so it was "other" on the root-owned directory
+  and could not write `allowlist.synced.cbor` (`Permission denied`). Applied to
+  the directory only, never recursively; secret files keep `0600`.
+
 ## [0.20.0] - 2026-11-25
 
 ### Added

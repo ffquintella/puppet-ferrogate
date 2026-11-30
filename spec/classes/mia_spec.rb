@@ -673,10 +673,38 @@ describe 'ferrogate::mia' do
         .with(group: 'ferrogate-status', mode: '2775')
     end
 
+    # The daemon drops to _ferrogate with supplementary groups cleared, so only
+    # ownership (not the group-write bit) lets it write allowlist.synced.cbor.
+    it 'owns the state dir by the identity the daemon runs as, not root' do
+      is_expected.to contain_file('/var/lib/ferrogate')
+        .with(owner: '_ferrogate', group: 'ferrogate-status', mode: '2775')
+      is_expected.to contain_user('_ferrogate')
+    end
+
+    it 'does not manage the state dir recursively (secrets keep 0600)' do
+      is_expected.to contain_file('/var/lib/ferrogate').without_recurse
+    end
+
     it 'group-owns the allowlist file without creating it' do
       is_expected.to contain_file('/var/lib/ferrogate/allowlist.cbor')
         .with(group: 'ferrogate-status', mode: '0664')
         .without_ensure
+    end
+  end
+
+  context 'on Linux with run_as_uid pointing the daemon elsewhere' do
+    let(:facts) { MIA_FACTS }
+    let(:params) do
+      {
+        allowlist_path: '/var/lib/ferrogate/allowlist.cbor',
+        allowlist_key:  '/var/lib/ferrogate/allowlist.pub',
+        run_as_uid:     1234,
+        run_as_gid:     1234,
+      }
+    end
+
+    it 'owns the state dir by that uid' do
+      is_expected.to contain_file('/var/lib/ferrogate').with_owner(1234)
     end
   end
 

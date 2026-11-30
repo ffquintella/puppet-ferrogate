@@ -733,14 +733,27 @@ class ferrogate::mia (
       $_allowlist_dir_group = $_group
       $_allowlist_dir_mode  = $_dir_mode
     }
+    # Linux: the daemon writes the CMIS-synced body (`allowlist*.synced.cbor`) and
+    # its state here AFTER dropping to the service account with supplementary
+    # groups cleared, so group write is never seen by it — only ownership is.
+    # Own the directory itself (never recursive: host-key.bin & co. stay 0600)
+    # by the identity the daemon really runs as. The RPM/DEB do not own this
+    # path, so Puppet is the only manager and nothing fights it.
+    $_allowlist_dir_owner = $_windows ? {
+      true    => $_owner,
+      default => pick($run_as_uid, $user_name),
+    }
     file { $_allowlist_dir:
       ensure => directory,
-      owner  => $_owner,
+      owner  => $_allowlist_dir_owner,
       group  => $_allowlist_dir_group,
       mode   => $_allowlist_dir_mode,
     }
     if $manage_package {
       Package[$package_name] -> File[$_allowlist_dir]
+    }
+    if $manage_user and !$_windows {
+      User[$user_name] -> File[$_allowlist_dir]
     }
   }
 
