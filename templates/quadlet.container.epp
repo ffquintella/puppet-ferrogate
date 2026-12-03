@@ -38,6 +38,10 @@ AddDevice=<%= $d %>
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=120
+# The container exits 143 (128+SIGTERM) on a normal stop. Count that as clean,
+# so `systemctl stop` leaves this unit, and the system proxy unit following it,
+# `inactive` rather than `failed`.
+SuccessExitStatus=143
 
 # No [Install] section on purpose: boot autostart and the run state belong to
 # the system-level `<%= $svc %>.service` proxy unit (podman-proxy.service.epp),

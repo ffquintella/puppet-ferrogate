@@ -4,6 +4,20 @@ All notable changes to this module are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-12-03
+
+### Fixed
+- **Podman:** the proxy unit could not reach the user manager under SELinux
+  enforcing (`Failed to connect to bus: Permission denied`), so after 0.21.0
+  stopped the container to apply the new Quadlet file it never came back and
+  the unit looped on `Restart=always`. `ExecStart`/`ExecStop` now run
+  `systemctl --user` through `/bin/sh -c 'exec ...'`, which runs it in a domain
+  the user manager accepts.
+- **Podman:** `systemctl stop ferrogate-<svc>` left both the user unit and the
+  proxy `failed`, because the container exits 143 on SIGTERM. The Quadlet unit
+  now sets `SuccessExitStatus=143`, so a normal stop ends `inactive`. The
+  `.container` file changes, so the container is restarted once more.
+
 ## [0.21.0] - 2026-12-03
 
 ### Added

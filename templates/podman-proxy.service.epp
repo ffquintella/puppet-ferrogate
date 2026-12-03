@@ -27,8 +27,13 @@ Environment=XDG_RUNTIME_DIR=/run/user/<%= $uid %>
 # `start --wait` starts the user unit (a no-op when it is already running) and
 # blocks until it terminates, so this unit is active exactly while the
 # container's unit is.
-ExecStart=/usr/bin/systemctl --user start --wait <%= $svc %>.service
-ExecStop=/usr/bin/systemctl --user stop <%= $svc %>.service
+#
+# Run through /bin/sh, never exec systemctl directly: under SELinux a binary
+# systemd execs itself keeps a domain the user manager refuses ("Failed to
+# connect to bus: Permission denied" / "Access denied"), while one started from
+# a shell runs as initrc_t, which it accepts.
+ExecStart=/bin/sh -c 'exec /usr/bin/systemctl --user start --wait <%= $svc %>.service'
+ExecStop=/bin/sh -c 'exec /usr/bin/systemctl --user stop <%= $svc %>.service'
 # This unit is the single authority for the service's run state: if the user
 # unit goes away by any route other than stopping THIS unit, bring it back.
 Restart=always

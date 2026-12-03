@@ -38,8 +38,8 @@ describe 'ferrogate::instance' do
     it 'fronts the user unit with a system-level proxy unit managed as a service' do
       is_expected.to contain_file('/etc/systemd/system/ferrogate-probe.service')
         .with_content(%r{^User=ferrogate$})
-        .with_content(%r{^ExecStart=/usr/bin/systemctl --user start --wait ferrogate-probe\.service$})
-        .with_content(%r{^ExecStop=/usr/bin/systemctl --user stop ferrogate-probe\.service$})
+        .with_content(%r{^ExecStart=/bin/sh -c 'exec /usr/bin/systemctl --user start --wait ferrogate-probe\.service'$})
+        .with_content(%r{^ExecStop=/bin/sh -c 'exec /usr/bin/systemctl --user stop ferrogate-probe\.service'$})
       is_expected.to contain_service('ferrogate-probe').with(ensure: 'running', enable: true)
     end
   end
