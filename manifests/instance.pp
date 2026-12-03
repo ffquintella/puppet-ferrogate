@@ -2,10 +2,13 @@
 #
 # For **podman** this writes a rootless [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
 # `.container` unit into the dedicated user's
-# `~/.config/containers/systemd/` and starts it through the user's systemd
-# instance (`systemctl --user`). For **docker** it writes a system unit under
-# `/etc/systemd/system/` whose `ExecStart` runs `docker run`, managed with the
-# native `service` resource.
+# `~/.config/containers/systemd/`, which the user's systemd instance runs, plus
+# a system-level proxy unit `/etc/systemd/system/ferrogate-<command>.service`
+# that starts, follows and stops it. The proxy is what the native `service`
+# resource manages, and what an operator drives with plain
+# `systemctl start|stop|restart|status ferrogate-<command>`. For **docker** it
+# writes a system unit under `/etc/systemd/system/` whose `ExecStart` runs
+# `docker run`, managed with the native `service` resource.
 #
 # This define is consumed by `ferrogate::service`; declare the `ferrogate`
 # class rather than using it directly.
@@ -126,21 +129,47 @@ define ferrogate::instance (
       refreshonly => true,
     }
 
+    # System-level proxy unit: gives root a plain `systemctl start|stop|status
+    # ${svc}` handle on the rootless user unit. Quadlet generates the user
+    # `.service` from the `.container` file, so that unit is transient/generated
+    # and cannot be `systemctl enable`d; the proxy is a regular unit file, so the
+    # native `service` resource owns both the run state and boot autostart
+    # (linger, enabled in install.pp, keeps the user manager it talks to alive).
+    $_proxy_unit = "/etc/systemd/system/${svc}.service"
+
+    file { $_proxy_unit:
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0644',
+      content => epp('ferrogate/podman-proxy.service.epp', {
+          'svc'     => $svc,
+          'command' => $command,
+          'user'    => $user,
+          'group'   => $ferrogate::_group,
+          'uid'     => $uid,
+      }),
+      notify  => Exec['ferrogate-systemd-daemon-reload'],
+    }
+
+    ensure_resource('exec', 'ferrogate-systemd-daemon-reload', {
+        'command'     => 'systemctl daemon-reload',
+        'path'        => ['/usr/bin', '/bin'],
+        'refreshonly' => true,
+    })
+
     if $ensure == 'running' {
-      # Quadlet generates the `.service` unit from the `.container` file, so it
-      # is a transient/generated unit that cannot be `systemctl enable`d
-      # ("Unit ... is transient or generated"). Boot autostart is instead wired
-      # by the `[Install] WantedBy=default.target` section in the unit, which
-      # the generator turns into a wants-symlink on each daemon-reload (and
-      # linger, enabled in install.pp, lets the user manager start it at boot).
-      # So the only runtime action here is to start it.
       # A changed `.container` file only takes effect once the container is
-      # recreated, and `start` is a no-op on a running unit — so restart it when
-      # the file changes. `onlyif is-active` leaves first install to the start
-      # exec below; ordering restart first means a running unit is restarted once
-      # and a stopped one is started once.
+      # recreated, so take the user unit down when the file changes and let the
+      # proxy bring it back from the freshly generated unit: the `service`
+      # resource below starts the proxy if it is not active, and the proxy's own
+      # `Restart=always` covers the window where it is still winding down.
+      # Stopping the user unit directly (rather than restarting the proxy) also
+      # covers a host upgraded from the pre-proxy layout, where the container is
+      # running but the proxy is not yet. `onlyif is-active` leaves a first
+      # install to the single start below.
       exec { "ferrogate-user-restart-${command}":
-        command     => "systemctl --user restart ${svc}.service",
+        command     => "systemctl --user stop ${svc}.service",
         path        => ['/usr/bin', '/bin'],
         user        => $user,
         cwd         => "/home/${user}",
@@ -149,20 +178,35 @@ define ferrogate::instance (
         refreshonly => true,
         require     => Exec["ferrogate-user-daemon-reload-${command}"],
         subscribe   => File["${_unit_dir}/${svc}.container"],
-        before      => Exec["ferrogate-user-start-${command}"],
+        before      => Service[$svc],
       }
 
-      exec { "ferrogate-user-start-${command}":
-        command     => "systemctl --user start ${svc}.service",
-        path        => ['/usr/bin', '/bin'],
-        user        => $user,
-        cwd         => "/home/${user}",
-        environment => [$_sysd, "HOME=/home/${user}"],
-        unless      => "systemctl --user is-active --quiet ${svc}.service",
-        require     => Exec["ferrogate-user-daemon-reload-${command}"],
-        subscribe   => File["${_unit_dir}/${svc}.container"],
+      service { $svc:
+        ensure    => 'running',
+        enable    => true,
+        provider  => 'systemd',
+        require   => [
+          File["${_unit_dir}/${svc}.container"],
+          Exec["ferrogate-user-daemon-reload-${command}"],
+        ],
+        subscribe => [
+          File[$_proxy_unit],
+          Exec['ferrogate-systemd-daemon-reload'],
+        ],
       }
     } else {
+      service { $svc:
+        ensure   => 'stopped',
+        enable   => false,
+        provider => 'systemd',
+        require  => [
+          File[$_proxy_unit],
+          Exec['ferrogate-systemd-daemon-reload'],
+        ],
+      }
+
+      # Belt and braces: the proxy's ExecStop already stops the user unit, but
+      # an inactive proxy (never started, or failed) leaves it running.
       exec { "ferrogate-user-stop-${command}":
         command     => "systemctl --user stop ${svc}.service",
         path        => ['/usr/bin', '/bin'],
@@ -170,7 +214,10 @@ define ferrogate::instance (
         cwd         => "/home/${user}",
         environment => [$_sysd, "HOME=/home/${user}"],
         onlyif      => "systemctl --user is-active --quiet ${svc}.service",
-        require     => Exec["ferrogate-user-daemon-reload-${command}"],
+        require     => [
+          Exec["ferrogate-user-daemon-reload-${command}"],
+          Service[$svc],
+        ],
       }
     }
   } else {

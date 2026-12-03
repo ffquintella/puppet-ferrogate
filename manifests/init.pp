@@ -3,10 +3,11 @@
 # Installs and runs the FerroGate machine-identity services from a container
 # image, managed by systemd. When the chosen runtime is **podman** the services
 # are described as rootless [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
-# `.container` units owned by a dedicated unprivileged user; when it is
-# **docker** a plain system `systemd` unit wraps `docker run`. SELinux is
-# configured so the bind-mounted host directories are reachable by the
-# container.
+# `.container` units owned by a dedicated unprivileged user, each fronted by a
+# system-level proxy unit so `systemctl start|stop ferrogate-<svc>` works as
+# root; when it is **docker** a plain system `systemd` unit wraps `docker run`.
+# SELinux is configured so the bind-mounted host directories are reachable by
+# the container.
 #
 # On-disk layout builds on the {ffquintella-baseapp} module: every FerroGate
 # directory lives under the baseapp roots

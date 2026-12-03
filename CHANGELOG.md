@@ -4,6 +4,23 @@ All notable changes to this module are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this module
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-03
+
+### Added
+- **Podman:** each instance now gets a system-level proxy unit,
+  `/etc/systemd/system/ferrogate-<svc>.service`, so root can run plain
+  `systemctl start|stop|restart|status|enable|disable ferrogate-cmis` (and
+  `ferrogate-mia`). It starts the rootless Quadlet user unit, follows it with
+  `systemctl --user start --wait`, and stops it on `stop`. Puppet manages it
+  with the native `service` resource in place of the `systemctl --user start`
+  exec.
+
+### Changed
+- **Podman:** the Quadlet `.container` unit no longer has an `[Install]`
+  section. Boot autostart is the proxy unit's `enable` state, and the proxy
+  restarts a user unit that was stopped behind its back (`Restart=always`).
+  On upgrade the `.container` file changes, so the container is restarted once.
+
 ## [0.20.1] - 2026-11-30
 
 ### Fixed

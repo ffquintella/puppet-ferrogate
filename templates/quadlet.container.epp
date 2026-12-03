@@ -39,5 +39,6 @@ Restart=on-failure
 RestartSec=5
 TimeoutStartSec=120
 
-[Install]
-WantedBy=default.target
+# No [Install] section on purpose: boot autostart and the run state belong to
+# the system-level `<%= $svc %>.service` proxy unit (podman-proxy.service.epp),
+# so `systemctl enable|disable <%= $svc %>` is the single switch.

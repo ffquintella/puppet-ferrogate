@@ -19,13 +19,45 @@ service under `systemd`:
 
 - **Podman (preferred)** — rootless
   [Quadlet](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html)
-  `.container` units owned by the dedicated user, started through the user's
-  `systemd` instance (linger enabled).
+  `.container` units owned by the dedicated user and run by the user's
+  `systemd` instance (linger enabled), each with a system-level proxy unit of
+  the same name so root manages it like any other service (see
+  [Starting and stopping](#starting-and-stopping)).
 - **Docker** — a plain system unit under `/etc/systemd/system/` whose
   `ExecStart` runs `docker run`, managed by the native `service` resource.
 
 The runtime is auto-detected (podman preferred over docker) via the
 `ferrogate_container_runtime` fact, or pinned with the `runtime` parameter.
+
+## Starting and stopping
+
+Each enabled service has a system unit, `ferrogate-cmis.service` and/or
+`ferrogate-mia.service`, under either runtime:
+
+```sh
+systemctl status  ferrogate-cmis
+systemctl stop    ferrogate-cmis
+systemctl start   ferrogate-cmis
+systemctl restart ferrogate-cmis
+systemctl disable ferrogate-cmis   # do not start at boot
+```
+
+Under docker that unit runs the container directly. Under podman the container
+is run by a rootless Quadlet unit in the service user's `systemd` instance, and
+the system unit is a proxy that starts it, stays active for as long as it runs,
+and stops it. The proxy owns the run state (`Restart=always`), so drive the
+service through it: a user unit stopped with `systemctl --user` as the service
+account is brought back within a few seconds. The Quadlet unit carries no
+`[Install]` section; boot autostart is the proxy's `enable` state alone.
+
+Puppet keeps the unit `running` and `enabled`, so a manual `stop` or `disable`
+lasts until the next agent run.
+
+Container output stays in the service user's journal. As root:
+
+```sh
+journalctl _SYSTEMD_USER_UNIT=ferrogate-cmis.service
+```
 
 ## Directory layout
 

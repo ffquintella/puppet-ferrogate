@@ -1,0 +1,38 @@
+<%- | String[1]  $svc,
+      String[1]  $command,
+      String[1]  $user,
+      String[1]  $group,
+      Integer[0] $uid,
+| -%>
+# Managed by Puppet (ferrogate) — do not edit by hand.
+# System-level handle for the rootless Podman Quadlet unit of the same name,
+# which lives in <%= $user %>'s user systemd manager. It lets root drive the
+# FerroGate <%= $command %> service with plain `systemctl start|stop|restart|status
+# <%= $svc %>` instead of `systemctl --user` as the service account.
+#
+# The container itself is still run by the Quadlet-generated user unit; this
+# unit only starts it, follows it for as long as it runs, and stops it.
+[Unit]
+Description=FerroGate <%= $command %> service (rootless podman)
+Requires=user@<%= $uid %>.service
+After=user@<%= $uid %>.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<%= $user %>
+Group=<%= $group %>
+WorkingDirectory=/home/<%= $user %>
+Environment=XDG_RUNTIME_DIR=/run/user/<%= $uid %>
+# `start --wait` starts the user unit (a no-op when it is already running) and
+# blocks until it terminates, so this unit is active exactly while the
+# container's unit is.
+ExecStart=/usr/bin/systemctl --user start --wait <%= $svc %>.service
+ExecStop=/usr/bin/systemctl --user stop <%= $svc %>.service
+# This unit is the single authority for the service's run state: if the user
+# unit goes away by any route other than stopping THIS unit, bring it back.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
